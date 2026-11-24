@@ -334,6 +334,19 @@ class StarRocksAdapter(SQLAdapter):
         exists = True if schema in [row[0] for row in results] else False
         return exists
 
+    def create_schema(self, relation: StarRocksRelation) -> None:
+        # Databases in an external catalog are not created: that needs privileges
+        # and properties (such as a storage location) that vary by catalog, so they
+        # must already exist, as they always had to. A model built in a missing one
+        # fails with an unknown-database error.
+        if _external_catalog(relation.database) is not None:
+            logger.debug(
+                f"Not creating {relation.without_identifier()}: "
+                "databases in external catalogs must already exist"
+            )
+            return
+        super().create_schema(relation)
+
     def get_relation(self, database: Optional[str], schema: str, identifier: str):
         # The include policy drops the database component because internal-catalog
         # relations are addressed as `schema`.`identifier`. An external catalog is

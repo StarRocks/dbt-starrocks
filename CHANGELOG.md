@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `view` models honour `config(catalog=...)` and `config(database=...)`. They used to be
+  created in `default_catalog` whatever the config said. An unchanged external view is
+  recognised and skipped, and a table at the view's name in an external catalog is dropped
+  in place, since renaming it is not supported everywhere. Such a view cannot read
+  relations in `default_catalog` yet: StarRocks drops `default_catalog` from the stored view
+  text, so those names resolve inside the external catalog (#127).
+- `ref()` to a `table`, `incremental` or `view` model in an external catalog renders
+  `catalog`.`database`.`name`. It used to drop the catalog and the `database` config, so it
+  resolved only when the session was already in that catalog and the model had no
+  `database` config. These models now carry their catalog and database from parse time, so
+  `this`, the relation cache and `dbt docs generate` use them too. Only models whose
+  `catalog` differs from the profile's are affected; seeds, snapshots, materialized views and
+  other materializations ignore `catalog` and keep addressing the session's catalog. A
+  project that overrides `generate_schema_name` has to apply the `database` config itself
+  for `ref()` to see it.
+  The databases these models target must already exist (create them with the location and
+  properties the catalog needs): dbt does not create databases in a catalog other than the
+  profile's, and a model targeting a missing one fails.
+
 ## [1.12.3] - 2026-11-30
 
 ### Added
