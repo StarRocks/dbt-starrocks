@@ -39,11 +39,16 @@ MY_VIEW_AS_TABLE_SQL = """
 select id, value from {{ ref('my_seed') }}
 """.lstrip()
 
+# `deferred manual`: a plain `manual` MV is IMMEDIATE, so CREATE queues an
+# initial refresh task. A refresh task reactivates an inactive MV
+# (MVTaskRunProcessor -> MVActiveChecker.tryToActivate, with no grace period),
+# so if that task starts after a test rebuilds the view, the "MV went inactive"
+# assertions see 'true'. Deferred creation queues no refresh at all.
 MY_MV_ON_MY_VIEW_SQL = """
 {{ config(
     materialized='materialized_view',
     distributed_by=['id'],
-    refresh_method='manual'
+    refresh_method='deferred manual'
 ) }}
 select id, value from {{ ref('my_view') }}
 """.lstrip()
