@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.13.0] - 2026-11-30
+## [1.12.3] - 2026-11-30
 
 ### Added
 - Model contract enforcement: with `contract.enforced: true`, table, incremental and view builds fail when the model's columns or data types differ from the YAML definition
