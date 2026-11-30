@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-11-30
+
 ### Added
 - Model contract enforcement: with `contract.enforced: true`, table, incremental and view builds fail when the model's columns or data types differ from the YAML definition
 - dbt's warnings for unsupported and unenforced constraints on contracted tables
@@ -32,8 +34,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   logs an info-level notice. Its effect depends on the table type (it upserts into PRIMARY
   KEY tables and appends to DUPLICATE KEY tables), so prefer `merge` or `append`, which
   run the same SQL.
-
-### Changed
 - Version-gated configs now fail at compile time on StarRocks versions that don't support
   them, as intended: `dynamic_overwrite` before 3.4, a table or materialized view without
   `distributed_by` before 3.1, and `distributed_by` without `buckets` before 2.5.7.
