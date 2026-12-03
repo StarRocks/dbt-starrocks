@@ -153,15 +153,21 @@ class TestIncrementalMyAdapter(BaseIncremental):
 class TestGenericTestsMyAdapter(BaseGenericTests):
     pass
 
-# https://github.com/StarRocks/dbt-starrocks/issues/31
-@pytest.mark.skip(reason="outstanding issue")
-class TestSnapshotCheckColsMyAdapter(BaseSnapshotCheckCols):
-    pass
+# The snapshot tests change seed rows with UPDATE, which StarRocks runs only on PRIMARY KEY
+# tables.
+primary_key_seeds_config = {"seeds": {"+table_type": "PRIMARY", "+keys": ["id"]}}
 
-# https://github.com/StarRocks/dbt-starrocks/issues/29
-@pytest.mark.skip(reason="outstanding issue")
+
+class TestSnapshotCheckColsMyAdapter(BaseSnapshotCheckCols):
+    @pytest.fixture(scope="class")
+    def project_config_update(self):
+        return {"name": "snapshot_strategy_check_cols", **primary_key_seeds_config}
+
+
 class TestSnapshotTimestampMyAdapter(BaseSnapshotTimestamp):
-    pass
+    @pytest.fixture(scope="class")
+    def project_config_update(self):
+        return {"name": "snapshot_strategy_timestamp", **primary_key_seeds_config}
 
 
 class TestBaseAdapterMethod(BaseAdapterMethod):

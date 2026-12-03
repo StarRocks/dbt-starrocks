@@ -41,10 +41,12 @@
   )
   {%- endif -%}
 
-  {%- if is_external -%}
+  {#- dbt-core's own materializations (snapshot) call this without is_external. A relation
+      in default_catalog carries no database, so a database names an external catalog. -#}
+  {%- if is_external or (relation.database is not none and relation.database != 'default_catalog') -%}
     {{ starrocks__external_table() }}
   {%- elif engine == 'OLAP' -%}
-    {{ starrocks__olap_table(True) }}
+    {{ starrocks__olap_table(True, temporary) }}
   {%- else -%}
     {%- set msg -%}
       "ENGINE = {{ engine }}" does not support, currently only supports 'OLAP'
