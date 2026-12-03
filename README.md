@@ -40,6 +40,7 @@ $ pip install dbt-starrocks
 |        ❌         |          ✅          |        ✅         |        ✅         |  Microbatch (Insert Overwrite)   |
 |        ❌         |          ❌          |        ❌         |        ✅         | Microbatch (Dynamic Overwrite)   |
 |        ✅         |          ✅          |        ✅         |        ✅         |          Model contracts *7          |
+|        ❌         |         *8          |        *8        |        ✅         |          Snapshots *8          |
 
 ### Notice
 1. When StarRocks Version < 2.5, `Create table as` can only set engine='OLAP' and table_type='DUPLICATE'
@@ -49,6 +50,7 @@ $ pip install dbt-starrocks
 5. **Views:** when a view's SQL is unchanged, `dbt run` issues no DDL on the view, leaving it in place (the run log notes `skip <view>`, and the model still completes as a successful no-op). This avoids deactivating dependent materialized views, which StarRocks does whenever a base view is recreated, even with identical SQL.
 6. `table_type` is case-insensitive — `'primary'`, `'PRIMARY'`, `'Primary'` are all accepted.
 7. Column names and data types are checked; of the constraint types, only `primary_key` is applied (not enforced), and all others are ignored. See [Model Contracts and Constraints](#model-contracts-and-constraints).
+8. Snapshots need PRIMARY KEY tables (2.5 and later) and are tested on 3.5 and later; in an external catalog they need 4.1. See [Snapshots](#snapshots).
 
 ## Profile Configuration
 
@@ -281,6 +283,35 @@ for your table, which runs the same SQL:
 | External catalog | `append` |
 
 For more details on the different behaviors, see [StarRocks' documentation for INSERT](https://docs.starrocks.io/docs/sql-reference/sql-statements/loading_unloading/INSERT).
+
+## Snapshots
+Snapshots use dbt-core's materialization, with the `timestamp` and `check` strategies,
+`hard_deletes` (`ignore`, `invalidate`, `new_record`), `dbt_valid_to_current` and
+`snapshot_meta_column_names`. StarRocks has no `MERGE` statement, so the merge that closes
+changed versions and adds new ones is written differently depending on where the snapshot is:
+
+- In `default_catalog`, a snapshot is a PRIMARY KEY table keyed on `dbt_scd_id`, which is the
+  table's first column. One `INSERT` writes a closed copy of each changed version, which
+  replaces the current row with the same key, together with the new versions. `table_type`,
+  `keys`, `partition_by` and `distributed_by` cannot be set on such a snapshot: it is
+  distributed by `dbt_scd_id`, and StarRocks requires a PRIMARY KEY table's partition and
+  distribution columns to be part of its key.
+  Earlier versions of dbt-starrocks built snapshots as DUPLICATE KEY tables, where that
+  `INSERT` would append instead of replace, so a snapshot built by one fails with
+  instructions to rebuild it as a PRIMARY KEY table.
+- In an external catalog (set `catalog`, and optionally `database`, as for
+  [tables](#write-to-catalog)), the table has no key. An `INSERT` adds the closed copies and
+  the new versions, then a `DELETE` removes the current rows they replace. This needs
+  StarRocks >= 4.1, which writes Iceberg row-level deletes. If a run stops between the two
+  statements, the next run finishes the `DELETE` before reading the snapshot; until then, a
+  changed version has both a current and a closed row. `dbt_valid_to_current` must be no later
+  than `2262-04-11 23:47:16`: StarRocks 4.1.8 finds no Iceberg rows equal to a later
+  timestamp, so the snapshot fails rather than never closing a version.
+
+As with `MERGE`, a new version whose `dbt_scd_id` is already in the snapshot is not written.
+In `default_catalog`, if the source breaks the snapshot's contract by returning two rows with
+the same `unique_key` and `updated_at`, only one of them is kept, since they share a
+`dbt_scd_id`.
 
 ## Model Contracts and Constraints
 

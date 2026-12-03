@@ -323,6 +323,20 @@ class StarRocksAdapter(SQLAdapter):
         decimals = agate_table.aggregate(agate.MaxPrecision(col_idx))
         return "double" if decimals else "bigint"
 
+    def timestamp_add_sql(self, add_to: str, number: int = 1, interval: str = "hour") -> str:
+        # StarRocks takes MySQL's INTERVAL <n> <unit>, not the quoted '<n> <unit>' string the
+        # base class emits.
+        return f"{add_to} + interval {number} {interval}"
+
+    def string_add_sql(self, add_to: str, value: str, location="append") -> str:
+        # || is a logical OR in StarRocks' default SQL mode, not concatenation.
+        if location == "append":
+            return f"concat({add_to}, '{value}')"
+        elif location == "prepend":
+            return f"concat('{value}', {add_to})"
+        else:
+            raise dbt.exceptions.DbtRuntimeError(f'Got an unexpected location value of "{location}"')
+
     def quote(self, identifier):
         return "`{}`".format(identifier)
 
