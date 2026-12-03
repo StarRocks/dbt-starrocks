@@ -87,6 +87,11 @@
   {%- set partition_type = config.get('partition_type', 'RANGE') -%}
   {%- set buckets = config.get('buckets') -%}
   {%- set distributed_by = config.get('distributed_by') -%}
+  {%- if model.resource_type == 'snapshot' and not temporary -%}
+    {#- A PRIMARY KEY table's distribution columns must be in its key, and before 3.1 a table
+        has to name them. -#}
+    {%- set distributed_by = keys -%}
+  {%- endif -%}
   {%- set properties = config.get('properties') -%}
 
   {# 1. SET ENGINE #}

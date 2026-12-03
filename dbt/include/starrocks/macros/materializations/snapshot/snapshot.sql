@@ -17,10 +17,15 @@
 {#--
     The check strategy hashes the run's time into dbt_scd_id, and current_timestamp() has
     second precision, so a change snapshotted within a second of the last run would get the
-    current version's dbt_scd_id and not be written.
+    current version's dbt_scd_id and not be written. The precision argument is tested on 3.5 and
+    later only.
 --#}
 {% macro starrocks__snapshot_get_time() -%}
-    current_timestamp(6)
+    {%- if adapter.is_before_version('3.5.0') -%}
+        current_timestamp()
+    {%- else -%}
+        current_timestamp(6)
+    {%- endif -%}
 {%- endmacro %}
 
 {% macro starrocks__snapshot_string_as_time(timestamp) -%}
@@ -61,8 +66,9 @@
         {%- for key in ['table_type', 'keys', 'partition_by', 'distributed_by'] -%}
             {%- if config.get(key) is not none -%}
                 {%- set msg -%}
-                    '{{ key }}' cannot be set on a snapshot in default_catalog: it is always a
-                    PRIMARY KEY table keyed on its dbt_scd_id column alone.
+                    '{{ key }}' cannot be set on a snapshot in default_catalog (check the
+                    snapshots: block of dbt_project.yml): it is always a PRIMARY KEY table keyed
+                    and distributed on its dbt_scd_id column alone.
                 {%- endset -%}
                 {%- do exceptions.raise_compiler_error(msg) -%}
             {%- endif -%}
@@ -98,7 +104,7 @@
     {%- set expected_key = adapter.quote(columns.dbt_scd_id) -%}
     {%- call statement('get_snapshot_table_key', fetch_result=True) -%}
         select TABLE_MODEL, PRIMARY_KEY
-        from information_schema.tables_config
+        from default_catalog.information_schema.tables_config
         where TABLE_SCHEMA = '{{ relation.schema }}'
           and TABLE_NAME = '{{ relation.identifier }}'
     {%- endcall -%}
@@ -109,8 +115,9 @@
             Snapshots in default_catalog must be PRIMARY KEY tables keyed on {{ expected_key }}
             alone, with it as the first column; earlier versions of dbt-starrocks built them
             as DUPLICATE KEY tables. Rebuild it, e.g.
-            `create table <new_name> primary key ({{ expected_key }}) as select {{ expected_key }}, <the other columns> from {{ relation }}`,
-            then swap it in with `alter table {{ relation }} swap with <new_name>`.
+            `create table {{ relation.schema }}.<new_name> primary key ({{ expected_key }}) as select {{ expected_key }}, <the other columns> from {{ relation }}`,
+            then swap it in with `alter table {{ relation }} swap with <new_name>`. The rebuilt
+            table keeps one row per {{ expected_key }}.
         {%- endset -%}
         {%- do exceptions.raise_compiler_error(msg) -%}
     {%- endif -%}
@@ -125,12 +132,14 @@
 {% macro starrocks__validate_external_valid_to_current() -%}
     {%- set valid_to_current = config.get('dbt_valid_to_current') -%}
     {%- if valid_to_current -%}
+        {#-- NULL when the value doesn't read as a datetime, which is refused too. --#}
         {%- set too_late = run_query(
-            "select (" ~ valid_to_current ~ ") > cast('2262-04-11 23:47:16' as datetime)"
+            "select coalesce((" ~ valid_to_current ~ ") > cast('2262-04-11 23:47:16' as datetime), true)"
         ).columns[0].values()[0] -%}
         {%- if too_late -%}
             {%- set msg -%}
-                dbt_valid_to_current {{ valid_to_current }} is later than 2262-04-11 23:47:16.
+                dbt_valid_to_current {{ valid_to_current }} is not a datetime no later than
+                2262-04-11 23:47:16.
                 StarRocks finds no Iceberg rows that equal such a timestamp, so this snapshot's
                 versions would never be closed. Use an earlier date, e.g. '2099-12-31'.
             {%- endset -%}

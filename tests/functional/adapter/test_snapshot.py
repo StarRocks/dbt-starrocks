@@ -419,7 +419,7 @@ class TestExternalSnapshotFarFutureValidToCurrentRefused(BaseExternalSnapshot):
     def test_snapshot_lifecycle(self, project):
         run_dbt(["seed"])
         results = run_dbt(["snapshot"], expect_pass=False)
-        assert "later than 2262-04-11 23:47:16" in results[0].message
+        assert "2262-04-11 23:47:16" in results[0].message
 
 
 class TestExternalSnapshotNotNullSource(BaseExternalSnapshot, BaseSnapshotNotNullSource):

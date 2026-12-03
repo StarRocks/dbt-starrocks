@@ -40,6 +40,7 @@ $ pip install dbt-starrocks
 |        ❌         |          ✅          |        ✅         |        ✅         |  Microbatch (Insert Overwrite)   |
 |        ❌         |          ❌          |        ❌         |        ✅         | Microbatch (Dynamic Overwrite)   |
 |        ✅         |          ✅          |        ✅         |        ✅         |          Model contracts *7          |
+|        ❌         |         *8          |        *8        |        ✅         |          Snapshots *8          |
 
 ### Notice
 1. When StarRocks Version < 2.5, `Create table as` can only set engine='OLAP' and table_type='DUPLICATE'
@@ -49,6 +50,7 @@ $ pip install dbt-starrocks
 5. **Views:** when a view's SQL is unchanged, `dbt run` issues no DDL on the view, leaving it in place (the run log notes `skip <view>`, and the model still completes as a successful no-op). This avoids deactivating dependent materialized views, which StarRocks does whenever a base view is recreated, even with identical SQL.
 6. `table_type` is case-insensitive — `'primary'`, `'PRIMARY'`, `'Primary'` are all accepted.
 7. Column names and data types are checked; of the constraint types, only `primary_key` is applied (not enforced), and all others are ignored. See [Model Contracts and Constraints](#model-contracts-and-constraints).
+8. Snapshots need PRIMARY KEY tables (2.5 and later) and are tested on 3.5 and later; in an external catalog they need 4.1. See [Snapshots](#snapshots).
 
 ## Profile Configuration
 
@@ -291,8 +293,9 @@ changed versions and adds new ones is written differently depending on where the
 - In `default_catalog`, a snapshot is a PRIMARY KEY table keyed on `dbt_scd_id`, which is the
   table's first column. One `INSERT` writes a closed copy of each changed version, which
   replaces the current row with the same key, together with the new versions. `table_type`,
-  `keys`, `partition_by` and `distributed_by` cannot be set on such a snapshot: StarRocks
-  requires a PRIMARY KEY table's partition and distribution columns to be part of its key.
+  `keys`, `partition_by` and `distributed_by` cannot be set on such a snapshot: it is
+  distributed by `dbt_scd_id`, and StarRocks requires a PRIMARY KEY table's partition and
+  distribution columns to be part of its key.
   Earlier versions of dbt-starrocks built snapshots as DUPLICATE KEY tables, where that
   `INSERT` would append instead of replace, so a snapshot built by one fails with
   instructions to rebuild it as a PRIMARY KEY table.
