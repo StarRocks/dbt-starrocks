@@ -50,11 +50,16 @@
   {{ return(load_result('list_relations_without_caching').table) }}
 {%- endmacro %}
 
+{#-- An external catalog is read from its own information_schema, and reported as each row's
+     database so the rows match the nodes built there. --#}
 {% macro starrocks__get_catalog(information_schema, schemas) -%}
+  {%- set catalog = starrocks__external_catalog(information_schema.database) -%}
+  {%- set source = '`' ~ catalog ~ '`.information_schema' if catalog is not none else information_schema -%}
+  {%- set table_database = "'" ~ catalog ~ "'" if catalog is not none else 'null' -%}
   {%- call statement('catalog', fetch_result=True) -%}
     with tables as (
       select
-          null as "table_database",
+          {{ table_database }} as "table_database",
           table_schema,
           table_name,
           case when table_type = 'BASE TABLE' or table_type = 'TABLE' then 'table'
@@ -62,11 +67,11 @@
                else table_type
           end as table_type,
           null as table_owner
-      from {{ information_schema }}.tables
+      from {{ source }}.tables
     ),
     columns as (
       select
-          null as "table_database",
+          {{ table_database }} as "table_database",
           table_schema as "table_schema",
           table_name as "table_name",
           null as "table_comment",
@@ -74,7 +79,7 @@
           ordinal_position as "column_index",
           data_type as "column_type",
           null as "column_comment"
-      from {{ information_schema }}.columns
+      from {{ source }}.columns
     )
     select
         columns.table_database,

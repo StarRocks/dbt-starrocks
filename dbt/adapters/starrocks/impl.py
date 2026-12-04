@@ -476,13 +476,15 @@ class StarRocksAdapter(SQLAdapter):
 
 
 def _catalog_filter_schemas(used_schemas: FrozenSet[Tuple[str, str]]) -> Callable[[agate.Row], bool]:
-    schemas = frozenset((None, s.lower()) for d, s in used_schemas)
+    # The database is the catalog: None for the session's catalog, or the name of
+    # the external catalog a node was built in, so the rows still match the nodes.
+    schemas = frozenset((_external_catalog(d), s.lower()) for d, s in used_schemas)
 
     def test(row: agate.Row) -> bool:
         table_database = _expect_row_value("table_database", row)
         table_schema = _expect_row_value("table_schema", row)
         if table_schema is None:
             return False
-        return (table_database, table_schema.lower()) in schemas
+        return (_external_catalog(table_database), table_schema.lower()) in schemas
 
     return test

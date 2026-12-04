@@ -398,6 +398,14 @@ class TestExternalCatalogRef:
         # A second run takes the existing-relation paths against what the first built.
         assert len(run_dbt(["run"])) == 4
 
+        # The docs catalog reads each external catalog's information_schema too,
+        # so external models keep their metadata.
+        catalog = run_dbt(["docs", "generate"])
+        for name in ["ext_table", "ext_default_db", "ext_view_from_ext", "internal_from_ext"]:
+            node = catalog.nodes[f"model.test.{name}"]
+            assert "id" in {column.lower() for column in node.columns}
+        assert catalog.nodes["model.test.ext_table"].metadata.database == "iceberg_catalog"
+
 
 external_missing_db_sql = """
 {{ config(materialized='table', catalog='iceberg_catalog', database='dbt_missing_db') }}
