@@ -334,6 +334,19 @@ class StarRocksAdapter(SQLAdapter):
         exists = True if schema in [row[0] for row in results] else False
         return exists
 
+    def create_schema(self, relation: StarRocksRelation) -> None:
+        # Databases in an external catalog are not created: that needs privileges
+        # and properties (such as a storage location) that vary by catalog, so they
+        # must already exist, as they always had to. A model built in a missing one
+        # fails with an unknown-database error.
+        if _external_catalog(relation.database) is not None:
+            logger.debug(
+                f"Not creating {relation.without_identifier()}: "
+                "databases in external catalogs must already exist"
+            )
+            return
+        super().create_schema(relation)
+
     def get_relation(self, database: Optional[str], schema: str, identifier: str):
         # The include policy drops the database component because internal-catalog
         # relations are addressed as `schema`.`identifier`. An external catalog is
@@ -463,13 +476,15 @@ class StarRocksAdapter(SQLAdapter):
 
 
 def _catalog_filter_schemas(used_schemas: FrozenSet[Tuple[str, str]]) -> Callable[[agate.Row], bool]:
-    schemas = frozenset((None, s.lower()) for d, s in used_schemas)
+    # The database is the catalog: None for the session's catalog, or the name of
+    # the external catalog a node was built in, so the rows still match the nodes.
+    schemas = frozenset((_external_catalog(d), s.lower()) for d, s in used_schemas)
 
     def test(row: agate.Row) -> bool:
         table_database = _expect_row_value("table_database", row)
         table_schema = _expect_row_value("table_schema", row)
         if table_schema is None:
             return False
-        return (table_database, table_schema.lower()) in schemas
+        return (_external_catalog(table_database), table_schema.lower()) in schemas
 
     return test
