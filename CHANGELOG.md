@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `delete+insert` incremental strategy: deletes target rows whose `unique_key` matches the new
+  data, then inserts it. In `default_catalog` it needs a PRIMARY KEY table; with
+  `table_type='PRIMARY'` and `keys`, `unique_key` can be a coarser grain than the key. In
+  external catalogs (Iceberg) it needs StarRocks >= 4.1, and `incremental_predicates` are
+  refused because StarRocks deletes too much when they are combined with the `unique_key`
+  match on an Iceberg table.
+  Like `append` and `merge`, it checks the existing table's key type on each run.
+
 ## [1.12.3] - 2026-11-30
 
 ### Added
