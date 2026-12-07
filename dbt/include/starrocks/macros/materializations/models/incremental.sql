@@ -44,7 +44,7 @@
             from {{ arg_dict["temp_relation"] }}
         )
         {%- for predicate in arg_dict["incremental_predicates"] or [] %}
-        and {{ predicate }}
+        and ({{ predicate }})
         {%- endfor %}
     {%- endcall -%}
     {%- do return(get_incremental_append_sql(arg_dict)) -%}

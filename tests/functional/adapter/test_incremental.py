@@ -447,6 +447,11 @@ class TestDeleteInsertStrategyIncrementalModel:
             "by_day_with_predicate.sql": delete_insert_model_template.format(
                 config="table_type='PRIMARY', keys=['id', 'day'], unique_key='day', "
                        "incremental_predicates=['value < 25']"),
+            # A predicate with OR must not escape the unique_key match: id 4 (value 40) is
+            # on day 2, which the new data does not touch, so it stays.
+            "by_day_with_or_predicate.sql": delete_insert_model_template.format(
+                config="table_type='PRIMARY', keys=['id', 'day'], unique_key='day', "
+                       "incremental_predicates=['value < 25 or value = 40']"),
         }
 
     def _rows(self, project, name):
@@ -455,14 +460,15 @@ class TestDeleteInsertStrategyIncrementalModel:
 
     def test_delete_insert(self, project):
         assert len(run_dbt(["seed"])) == 2
-        assert len(run_dbt(["run"])) == 3
-        assert len(run_dbt(["run", "--vars", "seed_name: delete_insert_update"])) == 3
+        assert len(run_dbt(["run"])) == 4
+        assert len(run_dbt(["run", "--vars", "seed_name: delete_insert_update"])) == 4
 
         assert self._rows(project, "by_unique_key") == [(1, 10), (2, 200), (3, 30), (4, 40), (5, 50)]
         # Ids 1 and 3 are gone: day 1 was replaced wholesale.
         assert self._rows(project, "by_day") == [(2, 200), (4, 40), (5, 50)]
         # Id 3 (value 30) survives the predicate.
         assert self._rows(project, "by_day_with_predicate") == [(2, 200), (3, 30), (4, 40), (5, 50)]
+        assert self._rows(project, "by_day_with_or_predicate") == [(2, 200), (3, 30), (4, 40), (5, 50)]
 
 
 class TestDeleteInsertStrategyValidation:
