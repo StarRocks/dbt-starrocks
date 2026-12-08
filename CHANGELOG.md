@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Snapshots work with dbt-core 1.12 (#29, #31). Every `check` snapshot failed with
+  "takes not more than 2 argument(s)", and every `timestamp` snapshot failed on its second run
+  with a multi-table `UPDATE` syntax error. The adapter now uses dbt-core's snapshot
+  materialization. A snapshot in `default_catalog` is a PRIMARY KEY table keyed on
+  `dbt_scd_id`, and one `INSERT` closes changed versions and adds new ones; a snapshot built
+  by an earlier version (a DUPLICATE KEY table) fails with instructions to rebuild it. A
+  snapshot in an external catalog closes versions with an `INSERT` and a `DELETE` (StarRocks
+  >= 4.1). Hard deletes now close the deleted record's version, and `hard_deletes`,
+  `dbt_valid_to_current` and `snapshot_meta_column_names` are supported. The snapshot's
+  staging table is dropped after each run. Snapshot times have microsecond precision, so a
+  `check` snapshot run within a second of the previous one no longer drops a changed record's
+  new version.
+
+### Fixed
+- `timestamp_add_sql` and `string_add_sql`, which dbt's test utilities call, emit StarRocks
+  SQL (`+ interval 1 hour`, `concat()`) rather than Postgres SQL.
+
 ## [1.12.3] - 2026-11-30
 
 ### Added

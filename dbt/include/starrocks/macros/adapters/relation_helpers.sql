@@ -18,8 +18,15 @@
     The table type ('DUPLICATE', 'PRIMARY' or 'UNIQUE') and key columns the model's config
     builds, as {'table_type': ..., 'keys': ...}. starrocks__olap_table builds from this, and
     the incremental strategies validate against it, so the two cannot disagree.
+
+    A snapshot's table is a PRIMARY KEY table keyed on dbt_scd_id, which
+    starrocks__snapshot_merge_sql upserts into. Its staging table (temporary) keeps the default.
 --#}
-{% macro starrocks__olap_table_type_and_keys() -%}
+{% macro starrocks__olap_table_type_and_keys(temporary=false) -%}
+  {%- if model.resource_type == 'snapshot' and not temporary -%}
+    {%- set columns = config.get('snapshot_table_column_names') or get_snapshot_table_column_names() -%}
+    {%- do return({'table_type': 'PRIMARY', 'keys': [columns.dbt_scd_id]}) -%}
+  {%- endif -%}
   {%- set table_type = config.get('table_type', 'DUPLICATE') | upper -%}
   {%- set keys = config.get('keys') -%}
   {%- set materialized = config.get('materialized', none) -%}
@@ -67,11 +74,11 @@
   {%- do return({'table_type': table_type, 'keys': keys}) -%}
 {%- endmacro %}
 
-{% macro starrocks__olap_table(is_create_table_as) -%}
+{% macro starrocks__olap_table(is_create_table_as, temporary=false) -%}
 
   {%- set is_create_table = is_create_table_as is none or not is_create_table_as -%}
 
-  {%- set type_and_keys = starrocks__olap_table_type_and_keys() -%}
+  {%- set type_and_keys = starrocks__olap_table_type_and_keys(temporary) -%}
   {%- set table_type = type_and_keys['table_type'] -%}
   {%- set keys = type_and_keys['keys'] -%}
   {%- set partition_by = config.get('partition_by') -%}
@@ -80,6 +87,11 @@
   {%- set partition_type = config.get('partition_type', 'RANGE') -%}
   {%- set buckets = config.get('buckets') -%}
   {%- set distributed_by = config.get('distributed_by') -%}
+  {%- if model.resource_type == 'snapshot' and not temporary -%}
+    {#- A PRIMARY KEY table's distribution columns must be in its key, and before 3.1 a table
+        has to name them. -#}
+    {%- set distributed_by = keys -%}
+  {%- endif -%}
   {%- set properties = config.get('properties') -%}
 
   {# 1. SET ENGINE #}
