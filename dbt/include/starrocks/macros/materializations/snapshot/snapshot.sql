@@ -124,10 +124,13 @@
 {%- endmacro %}
 
 {#--
-    On StarRocks 4.1.8, a filter that compares an Iceberg timestamp column for equality with a
-    value after 2262-04-11 23:47:16 (the largest int64 count of nanoseconds) finds no rows, though
-    the same comparison in a select list, or with <=>, does. dbt-core finds current rows with that
-    filter, so with a dbt_valid_to_current such as '9999-12-31' no version would ever close.
+    Up to StarRocks 4.1.9 and 4.2.0, a filter that compares an Iceberg timestamp column with a
+    value after 2262-04-11 23:47:16 (the largest int64 count of nanoseconds) skips files that hold
+    matching rows: the constant overflows on its way into Iceberg's file pruning, so =, < and in
+    find nothing, though the same comparison in a select list, or with <=>, does. dbt-core finds
+    current rows with = on dbt_valid_to, so with a dbt_valid_to_current such as '9999-12-31' no
+    version would ever close. StarRocks/starrocks#82671 (4.2) and #85471 (4.1.10) fix the
+    conversion; this check can go once no supported release lacks them.
 --#}
 {% macro starrocks__validate_external_valid_to_current() -%}
     {%- set valid_to_current = config.get('dbt_valid_to_current') -%}
