@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
+### Changed
 - Snapshots work with dbt-core 1.12 (#29, #31). Every `check` snapshot failed with
   "takes not more than 2 argument(s)", and every `timestamp` snapshot failed on its second run
   with a multi-table `UPDATE` syntax error. The adapter now uses dbt-core's snapshot
@@ -20,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   staging table is dropped after each run. Snapshot times have microsecond precision, so a
   `check` snapshot run within a second of the previous one no longer drops a changed record's
   new version.
+
+### Fixed
 - `timestamp_add_sql` and `string_add_sql`, which dbt's test utilities call, emit StarRocks
   SQL (`+ interval 1 hour`, `concat()`) rather than Postgres SQL.
 
