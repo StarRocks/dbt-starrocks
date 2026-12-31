@@ -62,3 +62,35 @@
   {% endfor %}
   {{ return(columns) }}
 {% endmacro %}
+
+{% macro starrocks__alter_relation_add_remove_columns(relation, add_columns, remove_columns) %}
+  {% set add_columns = add_columns or [] %}
+  {% set remove_columns = remove_columns or [] %}
+  {% set catalog = starrocks__external_catalog(relation.database) %}
+  {% set iceberg_strings = [] %}
+
+  {# Iceberg STRING is reported as VARCHAR(1073741824), above the DDL limit. #}
+  {% if catalog is not none %}
+    {% for column in add_columns if column.is_string() and column.char_size == 1073741824 %}
+      {% do iceberg_strings.append(column) %}
+    {% endfor %}
+  {% endif %}
+
+  {% if iceberg_strings %}
+    {% set catalogs = run_query('show catalogs') %}
+    {% for row in catalogs.rows if row[0] == catalog and row[1] | lower == 'iceberg' %}
+      {% set clauses = [] %}
+      {% for column in add_columns %}
+        {% set data_type = 'STRING' if column in iceberg_strings else column.expanded_data_type %}
+        {% do clauses.append('add column ' ~ column.quoted ~ ' ' ~ data_type) %}
+      {% endfor %}
+      {% for column in remove_columns %}
+        {% do clauses.append('drop column ' ~ column.quoted) %}
+      {% endfor %}
+      {% do run_query('alter ' ~ relation.type ~ ' ' ~ relation.render() ~ ' ' ~ clauses | join(', ')) %}
+      {{ return(none) }}
+    {% endfor %}
+  {% endif %}
+
+  {{ return(default__alter_relation_add_remove_columns(relation, add_columns, remove_columns)) }}
+{% endmacro %}

@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   new version.
 
 ### Fixed
+- Incremental schema changes add Iceberg string columns as `STRING` when StarRocks reports
+  them as `VARCHAR(1073741824)` (#139).
 - `timestamp_add_sql` and `string_add_sql`, which dbt's test utilities call, emit StarRocks
   SQL (`+ interval 1 hour`, `concat()`) rather than Postgres SQL.
 

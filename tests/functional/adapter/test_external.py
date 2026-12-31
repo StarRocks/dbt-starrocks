@@ -257,3 +257,62 @@ class TestExternalCatalogIncrementalCustomSchema:
             "incremental_custom_schema"
         ]
         assert self._tables(project, project.test_schema) == []
+
+
+class TestIcebergIncrementalStringSchemaChange:
+    @pytest.fixture(scope="class")
+    @classmethod
+    def models(cls):
+        return {
+            "iceberg_schema_change.sql": """
+                {{
+                    config(
+                        materialized='incremental',
+                        incremental_strategy='dynamic_overwrite',
+                        catalog='iceberg_catalog',
+                        database=target.schema,
+                        partition_by=['id'],
+                        on_schema_change=var('schema_change', 'append_new_columns'),
+                    )
+                }}
+                select cast(1 as int) as id
+                {% if var('add_string', false) %}
+                    , cast('hello' as varchar) as new_col
+                {% endif %}
+            """,
+        }
+
+    @pytest.fixture(scope="class", autouse=True)
+    @classmethod
+    def setup_external_catalog(cls, project):
+        schema = project.test_schema
+        project.run_sql(f"CREATE DATABASE IF NOT EXISTS iceberg_catalog.{schema}")
+        yield
+        project.run_sql(f"DROP TABLE IF EXISTS iceberg_catalog.{schema}.iceberg_schema_change")
+        project.run_sql(f"DROP TABLE IF EXISTS iceberg_catalog.{schema}.iceberg_schema_change__dbt_tmp")
+        project.run_sql(f"DROP DATABASE IF EXISTS iceberg_catalog.{schema} FORCE")
+
+    @pytest.mark.parametrize("strategy", ["append_new_columns", "sync_all_columns"])
+    def test_add_string_column(self, project, strategy):
+        relation = f"iceberg_catalog.{project.test_schema}.iceberg_schema_change"
+        project.run_sql(f"DROP TABLE IF EXISTS {relation}")
+        assert len(run_dbt(["run", "--vars", f"schema_change: {strategy}"])) == 1
+
+        alter_statements = []
+
+        def track_alter(event):
+            if event.info.name == "SQLQuery":
+                sql = " ".join(event.data.sql.rsplit("*/", 1)[-1].lower().split())
+                if sql.startswith("alter table ") and "iceberg_schema_change" in sql:
+                    alter_statements.append(sql)
+
+        args = ["run", "--vars", f"{{schema_change: {strategy}, add_string: true}}"]
+        assert len(run_dbt(args.copy(), callbacks=[track_alter])) == 1
+        assert len(alter_statements) == 1
+        assert alter_statements[0].endswith("add column `new_col` string")
+        assert project.run_sql(f"SELECT id, new_col FROM {relation}", fetch="all") == [(1, "hello")]
+
+        alter_statements.clear()
+        assert len(run_dbt(args.copy(), callbacks=[track_alter])) == 1
+        assert alter_statements == []
+        assert project.run_sql(f"SELECT id, new_col FROM {relation}", fetch="all") == [(1, "hello")]
