@@ -67,7 +67,7 @@ def render_alter():
         ("default_catalog", "Internal", "varchar(1073741824)", False),
         ("iceberg_catalog", "Hive", "varchar(1073741824)", True),
         ("iceberg_catalog", None, "varchar(1073741824)", True),
-        ("other_name", "Iceberg", "STRING", True),
+        ("Other_Name", "iCeBeRg", "STRING", True),
     ],
 )
 def test_catalog_type_controls_rendering(render_alter, database, catalog_type, expected_type, lookup):
@@ -82,7 +82,7 @@ def test_catalog_type_controls_rendering(render_alter, database, catalog_type, e
 
 def test_combined_add_drop_preserves_other_types(render_alter):
     columns = [
-        StarRocksColumn("unbounded", "string", 1073741824),
+        StarRocksColumn("MixedCase", "VaRcHaR", 1073741824),
         StarRocksColumn("boundary", "varchar", 1048576),
         StarRocksColumn("below_sentinel", "varchar", 1073741823),
         StarRocksColumn("above_sentinel", "varchar", 1073741825),
@@ -97,11 +97,16 @@ def test_combined_add_drop_preserves_other_types(render_alter):
     )
     assert queries == [
         "show catalogs",
-        f"{alter} add column `unbounded` STRING, add column `boundary` varchar(1048576), "
-        "add column `below_sentinel` varchar(1073741823), add column `above_sentinel` varchar(1073741825), "
-        "add column `bounded` varchar(32), add column `unknown` varchar(256), "
-        "add column `amount` decimal(12,3), add column `items` array<int>, "
-        "drop column `old`, drop column `legacy`",
+        f"{alter} add column `MixedCase` STRING",
+        f"{alter} add column `boundary` varchar(1048576)",
+        f"{alter} add column `below_sentinel` varchar(1073741823)",
+        f"{alter} add column `above_sentinel` varchar(1073741825)",
+        f"{alter} add column `bounded` varchar(32)",
+        f"{alter} add column `unknown` varchar(256)",
+        f"{alter} add column `amount` decimal(12,3)",
+        f"{alter} add column `items` array<int>",
+        f"{alter} drop column `old`",
+        f"{alter} drop column `legacy`",
     ]
 
 
@@ -115,3 +120,24 @@ def test_bounded_add_does_not_query_catalogs(render_alter):
         "other_name", [], add=[StarRocksColumn("bounded", "varchar", 32)]
     )
     assert queries == [f"{alter} add column `bounded` varchar(32)"]
+
+
+
+@pytest.mark.parametrize(
+    ("database", "catalog_type", "lookup"),
+    [
+        (None, None, False),
+        ("default_catalog", "Internal", False),
+        ("iceberg_catalog", "Hive", True),
+        ("ICEBERG_CATALOG", None, True),
+    ],
+)
+def test_non_iceberg_keeps_combined_alter(render_alter, database, catalog_type, lookup):
+    rows = [("iceberg_catalog", "Iceberg")] if not catalog_type else [(database, catalog_type)]
+    queries, alter = render_alter(
+        database, rows, [StarRocksColumn("amount", "decimal", None, 12, 3)],
+        [StarRocksColumn("old", "int")],
+    )
+    assert queries == ["show catalogs"] * lookup + [
+        f"{alter} add column `amount` decimal(12,3) , drop column `old`"
+    ]
