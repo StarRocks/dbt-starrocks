@@ -1,4 +1,7 @@
+from decimal import Decimal
+
 import pytest
+from dbt.adapters.starrocks.impl import StarRocksAdapter
 from dbt.tests.adapter.basic.test_base import BaseSimpleMaterializations
 from dbt.tests.util import (
     check_relation_types,
@@ -257,3 +260,132 @@ class TestExternalCatalogIncrementalCustomSchema:
             "incremental_custom_schema"
         ]
         assert self._tables(project, project.test_schema) == []
+
+
+class TestIcebergIncrementalSchemaChange:
+    @pytest.fixture(scope="class")
+    @classmethod
+    def models(cls):
+        return {
+            "iceberg_schema_change.sql": """
+                {{
+                    config(
+                        materialized='incremental',
+                        incremental_strategy='dynamic_overwrite',
+                        catalog='iceberg_catalog',
+                        database=target.schema,
+                        partition_by=['id'],
+                        on_schema_change=var('schema_change', 'append_new_columns'),
+                    )
+                }}
+                select
+                {# Keep a higher field ID when dropping columns. The CI REST
+                   server rejects a single DROP that would lower the last ID. #}
+                {% if var('keep_old', false) %}
+                    cast(2 as int) as old_a, cast(3 as int) as old_b,
+                {% endif %}
+                    cast(1 as int) as id
+                {% if var('add_columns', false) %}
+                    , cast('hello' as varchar) as MixedCase
+                    , cast('world' as varchar) as another_string
+                    , cast(12.345 as decimal(12,3)) as amount
+                {% endif %}
+            """,
+        }
+
+    @pytest.fixture
+    def relation(self, project):
+        schema = project.test_schema
+        relation = f"iceberg_catalog.{schema}.iceberg_schema_change"
+        project.run_sql(f"CREATE DATABASE IF NOT EXISTS iceberg_catalog.{schema}")
+        yield relation
+        project.run_sql(f"DROP TABLE IF EXISTS {relation}__dbt_tmp")
+        project.run_sql(f"DROP TABLE IF EXISTS {relation}")
+        project.run_sql(f"DROP DATABASE IF EXISTS iceberg_catalog.{schema} FORCE")
+
+    @staticmethod
+    def run_model(strategy, keep_old, add_columns=False, expect_pass=True):
+        alter_statements = []
+
+        def track_alter(event):
+            if event.info.name == "SQLQuery":
+                sql = " ".join(event.data.sql.rsplit("*/", 1)[-1].lower().split())
+                if sql.startswith("alter table ") and "`iceberg_schema_change`" in sql:
+                    alter_statements.append(sql.split("`iceberg_schema_change` ", 1)[1])
+
+        variables = (
+            f"{{schema_change: {strategy}, keep_old: {str(keep_old).lower()}, "
+            f"add_columns: {str(add_columns).lower()}}}"
+        )
+        results = run_dbt(
+            ["run", "--vars", variables], expect_pass=expect_pass, callbacks=[track_alter]
+        )
+        assert len(results) == 1
+        return alter_statements
+
+    @staticmethod
+    def assert_rows(project, relation, columns, rows):
+        actual = project.run_sql(f"DESC {relation}", fetch="all")
+        assert [row[0].lower() for row in actual] == columns
+        assert project.run_sql(f"SELECT * FROM {relation}", fetch="all") == rows
+
+    @pytest.mark.parametrize(
+        ("strategy", "add", "drop"),
+        [
+            ("append_new_columns", True, False),
+            ("sync_all_columns", True, False),
+            ("sync_all_columns", True, True),
+            ("sync_all_columns", False, True),
+        ],
+    )
+    def test_schema_change(self, project, relation, strategy, add, drop):
+        assert self.run_model(strategy, keep_old=drop) == []
+        expected = []
+        columns = ["id"]
+        values = (1,)
+        if add:
+            expected.extend([
+                "add column `mixedcase` string",
+                "add column `another_string` string",
+                "add column `amount` decimal(12,3)",
+            ])
+            columns.extend(["mixedcase", "another_string", "amount"])
+            values += ("hello", "world", Decimal("12.345"))
+        if drop:
+            expected.extend(["drop column `old_a`", "drop column `old_b`"])
+
+        assert self.run_model(strategy, keep_old=False, add_columns=add) == expected
+        self.assert_rows(project, relation, columns, [values])
+
+        assert self.run_model(strategy, keep_old=False, add_columns=add) == []
+        self.assert_rows(project, relation, columns, [values])
+
+    def test_retry_after_second_alter_fails(self, project, relation, monkeypatch):
+        strategy = "sync_all_columns"
+        assert self.run_model(strategy, keep_old=True) == []
+        execute = StarRocksAdapter.execute
+
+        def fail_second_alter(self, sql, *args, **kwargs):
+            if "add column `another_string` STRING" in sql:
+                sql = sql.replace("`another_string` STRING", "`another_string` varchar(1073741824)")
+            return execute(self, sql, *args, **kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(StarRocksAdapter, "execute", fail_second_alter)
+            assert self.run_model(strategy, keep_old=False, add_columns=True, expect_pass=False) == [
+                "add column `mixedcase` string",
+                "add column `another_string` varchar(1073741824)",
+            ]
+        self.assert_rows(project, relation, ["old_a", "old_b", "id", "mixedcase"], [(2, 3, 1, None)])
+
+        assert self.run_model(strategy, keep_old=False, add_columns=True) == [
+            "add column `another_string` string",
+            "add column `amount` decimal(12,3)",
+            "drop column `old_a`",
+            "drop column `old_b`",
+        ]
+        expected_columns = ["id", "mixedcase", "another_string", "amount"]
+        rows = [(1, "hello", "world", Decimal("12.345"))]
+        self.assert_rows(project, relation, expected_columns, rows)
+        assert self.run_model(strategy, keep_old=False, add_columns=True) == []
+        self.assert_rows(project, relation, expected_columns, rows)
